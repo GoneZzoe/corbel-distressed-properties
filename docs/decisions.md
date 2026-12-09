@@ -24,7 +24,7 @@
 - **Decision:** Exclude candidates without one unambiguous civic address and retain aggregate rejection counts.
 - **Alternatives considered:** Allow location-only rows or look up a replacement address.
 - **Rationale:** Published locality and legal descriptions can be insufficient to identify a civic address.
-- **Consequences:** The provisional fixture validator accepts a conservative street-address subset. Valid real-world variants may require authorized verification and a later parser revision.
+- **Consequences:** The provisional fixture validator accepts a conservative street-address subset and preserves explicit unit designators and their leading zeros. Ambiguous address ranges remain excluded. Valid real-world variants may require authorized verification and a later parser revision.
 - **Review status:** Adopted for Milestone 3A.
 
 ## ADR-004 · Minimum tender mapping
@@ -42,15 +42,15 @@
 - **Decision:** Preserve parcel references separately from the municipality, notice reference, and item reference that identify a tender in the synthetic source. Keep one amount per bundle. Add no database tables at this milestone.
 - **Alternatives considered:** Deduplicate every record by civic address or parcel only, or introduce a database relationship now.
 - **Rationale:** Separate identities preserve relistings and prevent assigning one bundled price to each parcel.
-- **Consequences:** Offline duplicate handling is limited to the same synthetic notice identity. Exact normalized repeats retain one candidate. Conflicting repeats are all excluded. Cross-publisher reconciliation and durable deduplication belong to later milestones.
+- **Consequences:** Offline duplicate handling is limited to the same synthetic notice identity. Exact normalized repeats retain one candidate. Conflicting repeats with the same complete notice identity are all excluded. Rows with missing or invalid identifiers are rejected individually before grouping. Distinct units with distinct tender references remain separate. Cross-publisher reconciliation and durable deduplication belong to later milestones.
 - **Review status:** Adopted for Milestone 3A. Durable identifiers and conflict resolution remain open.
 
 ## ADR-006 · Extraction validity and listing eligibility
 
 - **Context:** A notice can parse correctly even when withdrawn, expired, or awaiting verification.
-- **Decision:** Apply source field validation and notice eligibility separately. Exclude past-deadline, withdrawn, and unverified records from the eligible offline payloads. Keep approval and visibility server-owned.
+- **Decision:** Apply source field validation and notice eligibility separately. Exclude at-deadline, past-deadline, withdrawn, and unverified records from the eligible offline payloads. Keep approval and visibility server-owned.
 - **Alternatives considered:** Emit all parseable notices as listing candidates or classify future deadlines alone as active.
-- **Rationale:** A future date describes the advertised schedule. Availability and approval require their own evidence.
+- **Rationale:** A future timestamp describes the advertised schedule. A date-only deadline is insufficient for eligibility and is never converted to a cutoff. Availability and approval require their own evidence.
 - **Consequences:** An offline eligible count means the fixture passed extraction and local rules. Any future dashboard still needs authorized current status confirmation and manual approval.
 - **Review status:** Adopted for Milestone 3A. Future status confirmation workflow remains open.
 
@@ -63,11 +63,11 @@
 - **Consequences:** Fixture selectors are provisional. The Ottawa fallback also requires authorization. The pipeline has no live HTTP client or ingestion integration.
 - **Review status:** Adopted for Milestone 3A. External authorization and live-source verification remain pending.
 
-## ADR-008 · Missing distress information
+## ADR-008 · Explicit tax-sale evidence and missing distress information
 
-- **Context:** Municipal notices do not necessarily publish a standalone tax balance or evidence for other distress fields.
-- **Decision:** Leave missing distress data null or absent. Preserve explicitly published arrears only. Use notes to identify the price type and keep the distress score null.
-- **Alternatives considered:** Substitute zeros or infer indicators from the tax sale or a vacant-land description.
-- **Rationale:** An unknown value is distinct from a measured zero. Vacant land does not establish building vacancy.
-- **Consequences:** The provisional payload omits pre-foreclosure signals, utility shutoff indicators, and vacancy score. It carries no property-owner information.
-- **Review status:** Adopted for Milestone 3A.
+- **Context:** The assignment supports a tax-sale signal. Municipal notices may not publish a standalone tax balance or evidence for other distress fields.
+- **Decision:** Emit one `pre_foreclosure_signals` entry of type `tax_sale` only when the source explicitly classifies the notice as a tax sale. The provisional fixture represents that evidence with `data-sale-type="tax_sale"` on its notice section. Use that notice's validated `source_url`. Set `observed_at` to the UTC calendar date of the extraction run's clock, formatted as `YYYY-MM-DD`. Keep the source's publication date separately in `published_on`, even when it differs from the observation date.
+- **Alternatives considered:** Omit all signals, assume a tax sale from the fixture format or minimum tender, or backdate the observation to the source publication date.
+- **Rationale:** Explicit source classification supports the signal. The observation date records when the pipeline read the evidence, while publication records when the issuer published it. A tax-sale label does not establish a balance, utility interruption, vacancy, or score.
+- **Consequences:** Omit the signal when explicit evidence is absent. Keep missing arrears and distress score null. Omit utility shutoff indicators and vacancy score. Use notes only to explain the price type. A rerun on a new UTC day can produce a new observation date. No owner information enters the payload.
+- **Review status:** Adopted in the Milestone 3A review. Real-source evidence mapping remains pending authorized verification.

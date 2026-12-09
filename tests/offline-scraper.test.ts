@@ -99,6 +99,11 @@ describe("normalization and eligibility", () => {
       distressed_notes: "Price is the advertised minimum tender in CAD.",
       delinquent_tax_balance: 250.09,
       distressed_score: null,
+      pre_foreclosure_signals: [{
+        type: "tax_sale",
+        source_url: "https://gazette.example/notices/future-a",
+        observed_at: "2026-12-08",
+      }],
     });
     expect(payloads[1]).toMatchObject({
       parcel_refs: ["SYN-PARCEL-G", "SYN-PARCEL-H"],
@@ -106,14 +111,29 @@ describe("normalization and eligibility", () => {
       delinquent_tax_balance: null,
     });
     expect(payloads[2]).toMatchObject({ published_on: null, delinquent_tax_balance: null });
+    expect(payloads[2]).not.toHaveProperty("pre_foreclosure_signals");
   });
 
-  test("excludes a notice exactly at its offset-adjusted deadline", () => {
+  test("emits the signal only from explicit notice evidence and dates the observation in UTC", () => {
+    const observation = new Date("2026-12-07T19:30:00-05:00");
+    const explicit = extractProperties(fixture, observation).payloads[0];
+    expect(explicit.published_on).toBe("2026-12-01");
+    expect(explicit.pre_foreclosure_signals?.[0].observed_at).toBe("2026-12-08");
+    for (const attr of ["", 'data-sale-type="possible_tax_sale"']) {
+      const unlabelled = fixture.replace('data-sale-type="tax_sale"', attr);
+      const { payloads } = extractProperties(unlabelled, observation);
+      expect(payloads).toHaveLength(3);
+      expect(payloads.every((row) => row.pre_foreclosure_signals === undefined)).toBe(true);
+    }
+  });
+
+  test("checks before, at, and after the offset-adjusted deadline", () => {
     const deadline = new Date("2099-02-01T20:00:00Z");
     expect(extractProperties(fixture, new Date(deadline.getTime() - 1)).payloads).toHaveLength(3);
     const result = extractProperties(fixture, deadline);
     expect(result.payloads.map(({ notice_ref }) => notice_ref)).toEqual(["SYN-FUTURE-B"]);
     expect(result.report.expiredNotices).toBe(12);
+    expect(extractProperties(fixture, new Date(deadline.getTime() + 1))).toEqual(result);
   });
 
   test("rejects impossible calendar dates and date-only deadlines", () => {
@@ -121,7 +141,51 @@ describe("normalization and eligibility", () => {
       .replace("2099-03-01T15:00:00-05:00", "2099-03-01");
     const result = extractProperties(invalid, now);
     expect(result.report.invalidRecords).toBe(10);
+    expect(result.report.expiredNotices).toBe(1);
     expect(result.payloads).toEqual([]);
+  });
+
+  test("keeps explicit units and their leading zeros through deduplication and mapping", () => {
+    const units = fixture
+      .replace(">12 Fiction Lantern Lane", ">Apt 001a, 12 Fiction Lantern Lane")
+      .replace(">12 Fiction Lantern Lane", ">12 Fiction Lantern Lane #001A")
+      .replace("44 Fiction Lantern Lane", "12 Fiction Lantern Lane, Suite 002");
+    const { payloads, report } = extractProperties(units, now);
+    expect(report).toMatchObject({ duplicateRecords: 1, conflictingRecords: 0 });
+    expect(payloads.filter(({ municipality }) => municipality === "Imaginary Township")).toMatchObject([
+      { civic_address: "12 Fiction Lantern Lane, Unit 001A", source_item_ref: "0001" },
+      { civic_address: "12 Fiction Lantern Lane, Unit 002", source_item_ref: "0007" },
+    ]);
+  });
+
+  test("does not coerce distinct numeric-looking notice item identifiers", () => {
+    const distinct = fixture.replace('data-item-ref="0001" data-parcel-refs="SYN-PARCEL-A"', 'data-item-ref="1" data-parcel-refs="SYN-PARCEL-A"');
+    const { payloads, report } = extractProperties(distinct, now);
+    expect(report).toMatchObject({ duplicateRecords: 0, conflictingRecords: 0 });
+    expect(payloads.slice(0, 2).map(({ source_item_ref }) => source_item_ref)).toEqual(["1", "0001"]);
+  });
+
+  test("does not group rows with missing identifiers or affect a fully identified row", () => {
+    const incomplete = fixture
+      .replace('data-item-ref="0001" data-parcel-refs="SYN-PARCEL-A"', 'data-item-ref="0001"')
+      .replace('data-item-ref="0002"', "")
+      .replace('data-item-ref="0003"', 'data-item-ref=" "');
+    const { payloads, report } = extractProperties(incomplete, now);
+    expect(report).toMatchObject({ invalidRecords: 3, duplicateRecords: 0, conflictingRecords: 0 });
+    expect(payloads[0].source_item_ref).toBe("0001");
+    expect(payloads).toHaveLength(3);
+  });
+
+  test("preserves adjacent cent values at the JSON mapping limit", () => {
+    const large = fixture.replace("CAD 12,345.67", "45035996273704.95")
+      .replace("$12,345.67", "45035996273704.95")
+      .replace("8,000.50", "45035996273704.94");
+    const { payloads } = extractProperties(large, now);
+    const prices = JSON.parse(JSON.stringify(payloads.map(({ price }) => price))) as number[];
+    expect(prices.slice(0, 2).map((price) => parseCad(String(price)))).toEqual([
+      { kind: "valid", cents: 4503599627370495 },
+      { kind: "valid", cents: 4503599627370494 },
+    ]);
   });
 
   test("does not confuse a relisted property with a duplicate and quarantines conflicting duplicates", () => {
@@ -136,7 +200,9 @@ describe("normalization and eligibility", () => {
   });
 
   test("counts overlapping exclusion reasons independently and excluded rows once", () => {
-    expect(extractProperties(fixture, now).report).toEqual({
+    const { report } = extractProperties(fixture, now);
+    expect(report.recordsFound).toBe(report.eligibleRecords + report.excludedRecords);
+    expect(report).toEqual({
       pagesRead: 1,
       recordsFound: 13,
       missingAddresses: 3,

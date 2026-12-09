@@ -14,7 +14,7 @@ export function parseSyntheticNotices(html: string): ExtractedNotice[] {
   const root = $('body > main[data-format="synthetic-tax-sale-v1"]');
   const sections = root.children();
   if (root.length !== 1 || sections.length === 0 || !sections.toArray().every(
-    (section) => $(section).is("section[data-municipality][data-notice-ref][data-source-url][data-deadline][data-status]"),
+    (section) => $(section).is("section[data-source-url][data-deadline][data-status]"),
   )) {
     unexpectedStructure();
   }
@@ -23,7 +23,7 @@ export function parseSyntheticNotices(html: string): ExtractedNotice[] {
     const notice = $(section);
     const articles = notice.children();
     if (articles.length === 0 || !articles.toArray().every(
-      (item) => $(item).is("article[data-item-ref][data-parcel-refs]"),
+      (item) => $(item).is("article"),
     )) {
       unexpectedStructure();
     }
@@ -52,13 +52,14 @@ export function parseSyntheticNotices(html: string): ExtractedNotice[] {
       return {
         ...data,
         sourceUrl: notice.attr("data-source-url")!,
-        noticeRef: notice.attr("data-notice-ref")!,
-        itemRef: item.attr("data-item-ref")!,
-        municipality: notice.attr("data-municipality")!,
-        parcelRefs: item.attr("data-parcel-refs")!.split(","),
+        noticeRef: notice.attr("data-notice-ref") ?? "",
+        itemRef: item.attr("data-item-ref") ?? "",
+        municipality: notice.attr("data-municipality") ?? "",
+        parcelRefs: item.attr("data-parcel-refs")?.split(",") ?? [],
         publishedOn: notice.attr("data-published-on") ?? "",
         deadline: notice.attr("data-deadline")!,
         status: notice.attr("data-status")!,
+        explicitlyTaxSale: notice.attr("data-sale-type") === "tax_sale",
       };
     });
   });

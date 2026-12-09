@@ -12,6 +12,7 @@ export interface ExtractedNotice {
   publishedOn: string;
   deadline: string;
   status: string;
+  explicitlyTaxSale: boolean;
 }
 
 export type Money = { kind: "missing" | "invalid" } | { kind: "valid"; cents: number };
@@ -28,8 +29,9 @@ export interface NormalizedProperty {
   assessedValue: Money;
   finalSalePrice: Money;
   publishedOn: string | null;
-  deadline: string;
+  deadlineAt: string | null;
   status: string;
+  explicitlyTaxSale: boolean;
 }
 
 export interface IngestionPayload {
@@ -49,6 +51,11 @@ export interface IngestionPayload {
   distressed_notes: string;
   delinquent_tax_balance: number | null;
   distressed_score: null;
+  pre_foreclosure_signals?: {
+    type: "tax_sale";
+    source_url: string;
+    observed_at: string;
+  }[];
 }
 
 export interface ScraperReport {

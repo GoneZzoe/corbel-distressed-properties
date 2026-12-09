@@ -7,6 +7,8 @@ import { expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/synthetic-tax-sale.html", import.meta.url));
+const freezeClock = 'import { mock } from "node:test"; mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-08T00:30:00Z") });';
+const clockOption = `--import=data:text/javascript,${encodeURIComponent(freezeClock)}`;
 
 function runScrape(temp: string, args: string[]) {
   // Capture with regular files because some sandboxes block subprocess pipe sockets.
@@ -18,7 +20,7 @@ function runScrape(temp: string, args: string[]) {
   try {
     const result = spawnSync("pnpm", ["scrape", ...args], {
       cwd: root,
-      env: { ...process.env, TMPDIR: temp },
+      env: { ...process.env, TMPDIR: temp, NODE_OPTIONS: clockOption },
       stdio: ["ignore", stdout, stderr],
       timeout: 8_000,
     });
@@ -58,7 +60,9 @@ test("writes payloads only to a new local file and never overwrites it", () => {
     const run = runScrape(temp, args);
     expect(run.status).toBe(0);
     const original = readFileSync(output, "utf8");
-    expect(JSON.parse(original)).toHaveLength(3);
+    const payloads = JSON.parse(original);
+    expect(payloads).toHaveLength(3);
+    expect(payloads[0].pre_foreclosure_signals[0].observed_at).toBe("2026-12-08");
     expect(readdirSync(join(temp, "nested"))).toEqual(["output.json"]);
     expect(runScrape(temp, args).status).toBe(1);
     expect(readFileSync(output, "utf8")).toBe(original);
@@ -72,10 +76,11 @@ test("reports malformed input visibly and rejects URL inputs", () => {
   const temp = mkdtempSync(join(tmpdir(), "offline-scraper-test-"));
   try {
     const malformed = join(temp, "changed.html");
-    writeFileSync(malformed, "<!doctype html><main>Unexpected layout</main>");
+    writeFileSync(malformed, "<!doctype html><main>SYNTHETIC-RAW-CONTENT</main>");
     const badPage = runScrape(temp, ["--input", malformed, "--output", join(temp, "output.json")]);
     expect(badPage.status).toBe(1);
     expect(badPage.stderr).toContain("Unexpected synthetic tax-sale HTML structure");
+    expect(badPage.stdout + badPage.stderr).not.toContain("SYNTHETIC-RAW-CONTENT");
     const remote = runScrape(temp, ["--input", "https://gazette.example/notices/demo", "--dry-run"]);
     expect(remote.status).toBe(1);
     expect(remote.stderr).toContain("Input must be a local file path.");

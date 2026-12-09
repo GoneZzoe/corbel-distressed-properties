@@ -3,7 +3,7 @@ import type { IngestionPayload, ScraperReport } from "./model";
 import { normalizeNotice } from "./normalize";
 import { parseSyntheticNotices } from "./parse";
 import { buildReport } from "./report";
-import { validateNotice } from "./validate";
+import { noticeIdentity, validateNotice } from "./validate";
 
 export function extractProperties(
   html: string,
@@ -18,8 +18,11 @@ export function extractProperties(
   const groups = new Map<string, (typeof rows)[number][]>();
 
   for (const row of rows) {
-    const { municipality, noticeRef, itemRef } = row.record;
-    const key = JSON.stringify([municipality.toLowerCase(), noticeRef, itemRef]);
+    const key = noticeIdentity(row.record);
+    if (key === null) {
+      row.issues.add("invalidRecords");
+      continue;
+    }
     const group = groups.get(key);
     if (group) {
       row.issues.add("duplicateRecords");
@@ -36,8 +39,10 @@ export function extractProperties(
     }
   }
 
+  const observedOn = now.toISOString().slice(0, 10);
   return {
-    payloads: rows.filter(({ issues }) => issues.size === 0).map(({ record }) => mapPayload(record)),
+    payloads: rows.filter(({ issues }) => issues.size === 0)
+      .map(({ record }) => mapPayload(record, observedOn)),
     report: buildReport(1, rows.map(({ issues }) => issues)),
   };
 }
