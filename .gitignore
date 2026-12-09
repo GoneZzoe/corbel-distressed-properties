@@ -1,0 +1,46 @@
+# Environment and local configuration
+.env*
+!.env.example
+.npmrc
+.aws/
+.agents/
+.codex/
+
+# Credentials and private keys
+credentials/
+secrets/
+credentials*.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+id_rsa*
+id_ed25519*
+
+# Local data and reports
+/data/
+/scraper/data/
+/scraper/output/
+/datasets/
+/reports/
+/docs/private/
+*.csv
+*.jsonl
+*.ndjson
+*.sqlite*
+*.dump
+
+# Dependencies, build artifacts, and coverage
+/node_modules/
+/.next/
+/out/
+/build/
+/dist/
+/.vercel/
+/coverage/
+*.tsbuildinfo
+next-env.d.ts
+*.log
+.DS_Store

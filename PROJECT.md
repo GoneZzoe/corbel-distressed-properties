@@ -1,0 +1,26 @@
+# Project roadmap
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 1 | Project initialization | Complete |
+| 2 | Public data source research and compliance | Pending |
+| 3 | Scraper implementation | Pending |
+| 4 | Database schema and migrations | Pending |
+| 5 | Ingestion API | Pending |
+| 6 | Authentication, deduplication and auditing | Pending |
+| 7 | Approval workflow and realtor dashboard | Pending |
+| 8 | Integration testing and documentation | Pending |
+
+## Milestone 1 deliverables
+
+- [x] Initialize the Next.js App Router with strict TypeScript, Tailwind CSS, ESLint, and pnpm.
+- [x] Add Zod, Vitest, and tsx. Commit the pnpm lockfile with the project.
+- [x] Configure the path alias, development scripts, and homepage smoke test.
+- [x] Document the planned layout and keep secrets, local datasets, and private notes out of Git.
+- [x] Verify lint, type checking, tests, and a production build.
+
+## Pending decisions
+
+- Identify eligible public sources and document their terms, permitted data fields, and access limits before collection.
+- Decide the data retention rules, hosting environment, schema, and ingestion contract in the relevant milestones.
+- Define authentication, deduplication, audit events, and reviewer permissions before implementing those workflows.
