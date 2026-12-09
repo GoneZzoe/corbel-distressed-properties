@@ -89,3 +89,12 @@
 - **Rationale:** Parcel identity and tender identity serve different purposes. A missing parcel reference does not erase the tender identity.
 - **Consequences:** The provisional payload uses an empty `parcel_refs` array when absent. Missing required notice identifiers are still grounds for rejection. A repeated notice whose normalized records disagree is still a conflict.
 - **Review status:** Adopted for the offline pipeline. Cross-source property reconciliation remains pending.
+
+## ADR-011 · Database identity for properties
+
+- **Context:** Two concurrent inserts must not create two properties for the same source identity or civic address. A single address can legitimately recur across municipalities or represent separate units.
+- **Decision:** Store the provenance fields in `market_metrics`. A partial unique expression index uses its source and source ID when the ID is present. Store identifiers as JSON strings with exact case-sensitive comparison, preserving leading zeros. A separate unique expression index uses the canonical province, municipality, and unit-aware address. The row keeps the original display address.
+- **Alternatives considered:** Application-only deduplication, writable identity columns copied from JSON, or a unique index on street address alone.
+- **Rationale:** Database indexes arbitrate concurrent transactions. Expressions read the authoritative values and cannot drift from a writable duplicate.
+- **Consequences:** PostgreSQL applies both identities and the independent slug constraint, including on updates. The MVP uses ASCII case folding, trims and collapses ASCII whitespace, accepts Canadian province and territory codes or the listed full names, and recognizes explicit `Unit`, `Apt`, `Suite`, and suffix `#` forms. It preserves the full unit token and leading zeros. It does not expand street abbreviations, merge broader spelling or accent variants, or guess whether a hyphen means a unit or a civic range. Required address, city, and province let every stored property participate in the address index. A missing or JSON-null source ID has no entry in the source index. Cross-source history, normalization upgrades, and conflict-to-result mapping belong to later milestones.
+- **Review status:** Implemented and verified with synthetic data on local PostgreSQL 18.7, including commit and rollback races. Awaiting review.
