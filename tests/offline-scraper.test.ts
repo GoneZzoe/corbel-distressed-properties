@@ -81,7 +81,7 @@ describe("normalization and eligibility", () => {
 
   test("keeps a bundled tender intact and only maps allowed payload fields", () => {
     const { payloads } = extractProperties(fixture, now);
-    expect(payloads).toHaveLength(3);
+    expect(payloads).toHaveLength(2);
     expect(payloads[0]).toEqual({
       source: "synthetic_ontario_tax_sale",
       source_url: "https://gazette.example/notices/future-a",
@@ -96,7 +96,7 @@ describe("normalization and eligibility", () => {
       price: 12345.67,
       currency: "CAD",
       beds: "unknown",
-      distressed_notes: "Price is the advertised minimum tender in CAD.",
+      distressed_notes: "Evidence: explicit tax-sale notice; published positive delinquent tax balance. Issuer: Imaginary Township. Notice: SYN-FUTURE-A. Published: 2026-12-01. Price is the advertised minimum tender in CAD.",
       delinquent_tax_balance: 250.09,
       distressed_score: null,
       pre_foreclosure_signals: [{
@@ -109,9 +109,8 @@ describe("normalization and eligibility", () => {
       parcel_refs: ["SYN-PARCEL-G", "SYN-PARCEL-H"],
       price: 8000.50,
       delinquent_tax_balance: null,
+      distressed_notes: "Evidence: explicit tax-sale notice. Issuer: Imaginary Township. Notice: SYN-FUTURE-A. Published: 2026-12-01. Price is the advertised minimum tender in CAD.",
     });
-    expect(payloads[2]).toMatchObject({ published_on: null, delinquent_tax_balance: null });
-    expect(payloads[2]).not.toHaveProperty("pre_foreclosure_signals");
   });
 
   test("emits the signal only from explicit notice evidence and dates the observation in UTC", () => {
@@ -121,17 +120,37 @@ describe("normalization and eligibility", () => {
     expect(explicit.pre_foreclosure_signals?.[0].observed_at).toBe("2026-12-08");
     for (const attr of ["", 'data-sale-type="possible_tax_sale"']) {
       const unlabelled = fixture.replace('data-sale-type="tax_sale"', attr);
-      const { payloads } = extractProperties(unlabelled, observation);
-      expect(payloads).toHaveLength(3);
-      expect(payloads.every((row) => row.pre_foreclosure_signals === undefined)).toBe(true);
+      const { payloads, report } = extractProperties(unlabelled, observation);
+      expect(payloads).toHaveLength(1);
+      expect(payloads[0]).toMatchObject({ delinquent_tax_balance: 250.09 });
+      expect(payloads[0]).not.toHaveProperty("pre_foreclosure_signals");
+      expect(report.missingDistressEvidence).toBe(11);
     }
+  });
+
+  test("notes identify tax arrears without claiming a tax sale and label an observation date", () => {
+    const unlabelled = fixture.replace('data-sale-type="tax_sale"', "")
+      .replace('data-published-on="2026-12-01"', "");
+    const { payloads } = extractProperties(unlabelled, now);
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]).toMatchObject({
+      published_on: null,
+      distressed_notes: "Evidence: published positive delinquent tax balance. Issuer: Imaginary Township. Notice: SYN-FUTURE-A. Observed (UTC): 2026-12-08. Price is the advertised minimum tender in CAD.",
+    });
+  });
+
+  test.each(["0.00", "-0.01", "unknown"])("treats %s arrears as no evidence without an explicit tax sale", (balance) => {
+    const unlabelled = fixture.replace('data-sale-type="tax_sale"', "").replaceAll("250.09", balance);
+    const { payloads, report } = extractProperties(unlabelled, now);
+    expect(payloads).toEqual([]);
+    expect(report.missingDistressEvidence).toBe(13);
   });
 
   test("checks before, at, and after the offset-adjusted deadline", () => {
     const deadline = new Date("2099-02-01T20:00:00Z");
-    expect(extractProperties(fixture, new Date(deadline.getTime() - 1)).payloads).toHaveLength(3);
+    expect(extractProperties(fixture, new Date(deadline.getTime() - 1)).payloads).toHaveLength(2);
     const result = extractProperties(fixture, deadline);
-    expect(result.payloads.map(({ notice_ref }) => notice_ref)).toEqual(["SYN-FUTURE-B"]);
+    expect(result.payloads).toEqual([]);
     expect(result.report.expiredNotices).toBe(12);
     expect(extractProperties(fixture, new Date(deadline.getTime() + 1))).toEqual(result);
   });
@@ -167,14 +186,28 @@ describe("normalization and eligibility", () => {
 
   test("does not group rows with missing identifiers or affect a fully identified row", () => {
     const incomplete = fixture
-      .replace('data-item-ref="0001" data-parcel-refs="SYN-PARCEL-A"', 'data-item-ref="0001"')
       .replace('data-item-ref="0002"', "")
       .replace('data-item-ref="0003"', 'data-item-ref=" "');
     const { payloads, report } = extractProperties(incomplete, now);
-    expect(report).toMatchObject({ invalidRecords: 3, duplicateRecords: 0, conflictingRecords: 0 });
+    expect(report).toMatchObject({ invalidRecords: 2, duplicateRecords: 1, conflictingRecords: 0 });
     expect(payloads[0].source_item_ref).toBe("0001");
-    expect(payloads).toHaveLength(3);
+    expect(payloads).toHaveLength(2);
   });
+
+  test.each(["", 'data-parcel-refs=" "'])("accepts a uniquely identified notice with no parcel references (%j)", (attribute) => {
+    const { payloads, report } = extractProperties(fixture.replace('data-parcel-refs="SYN-PARCEL-G,SYN-PARCEL-H"', attribute), now);
+    expect(payloads[1]).toMatchObject({ source_item_ref: "0007", parcel_refs: [] });
+    expect(report.invalidRecords).toBe(0);
+  });
+
+  test.each(["SYN-PARCEL-G,SYN-PARCEL-G", "SYN-PARCEL-G,", "SYN/PARCEL/G"])(
+    "rejects malformed or duplicated supplied parcel references (%s)",
+    (refs) => {
+      const { payloads, report } = extractProperties(fixture.replace("SYN-PARCEL-G,SYN-PARCEL-H", refs), now);
+      expect(payloads.map(({ source_item_ref }) => source_item_ref)).toEqual(["0001"]);
+      expect(report.invalidRecords).toBe(1);
+    },
+  );
 
   test("preserves adjacent cent values at the JSON mapping limit", () => {
     const large = fixture.replace("CAD 12,345.67", "45035996273704.95")
@@ -194,7 +227,7 @@ describe("normalization and eligibility", () => {
     expect(result.report).toMatchObject({
       duplicateRecords: 1,
       conflictingRecords: 2,
-      eligibleRecords: 2,
+      eligibleRecords: 1,
     });
     expect(result.payloads.every(({ notice_ref }) => notice_ref !== "SYN-PAST")).toBe(true);
   });
@@ -214,8 +247,9 @@ describe("normalization and eligibility", () => {
       expiredNotices: 1,
       withdrawnNotices: 1,
       unverifiedNotices: 1,
-      eligibleRecords: 3,
-      excludedRecords: 10,
+      missingDistressEvidence: 4,
+      eligibleRecords: 2,
+      excludedRecords: 11,
     });
   });
 });

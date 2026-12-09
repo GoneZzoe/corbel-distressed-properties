@@ -1,7 +1,15 @@
 import type { IngestionPayload, NormalizedProperty } from "./model";
+import { hasPositiveTaxArrears } from "./validate";
 
 const UNKNOWN_BEDS: IngestionPayload["beds"] = "unknown";
-const MINIMUM_TENDER_NOTE = "Price is the advertised minimum tender in CAD.";
+
+function buildDistressedNotes(record: NormalizedProperty, observedOn: string): string {
+  const evidence = [];
+  if (record.explicitlyTaxSale) evidence.push("explicit tax-sale notice");
+  if (hasPositiveTaxArrears(record)) evidence.push("published positive delinquent tax balance");
+  const date = record.publishedOn ? `Published: ${record.publishedOn}` : `Observed (UTC): ${observedOn}`;
+  return `Evidence: ${evidence.join("; ")}. Issuer: ${record.municipality}. Notice: ${record.noticeRef}. ${date}. Price is the advertised minimum tender in CAD.`;
+}
 
 export function mapPayload(record: NormalizedProperty, observedOn: string): IngestionPayload {
   if (record.civicAddress === null || record.minimumTender.kind !== "valid" || record.deadlineAt === null) {
@@ -22,7 +30,7 @@ export function mapPayload(record: NormalizedProperty, observedOn: string): Inge
     price: record.minimumTender.cents / 100,
     currency: "CAD",
     beds: UNKNOWN_BEDS,
-    distressed_notes: MINIMUM_TENDER_NOTE,
+    distressed_notes: buildDistressedNotes(record, observedOn),
     delinquent_tax_balance: record.taxArrears.kind === "valid" ? record.taxArrears.cents / 100 : null,
     distressed_score: null,
     ...(record.explicitlyTaxSale ? {

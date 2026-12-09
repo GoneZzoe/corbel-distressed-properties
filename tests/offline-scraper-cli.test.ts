@@ -44,7 +44,7 @@ test("dry-run writes neither output nor tool cache and leaves the input unchange
     const run = runScrape(temp, ["--input", fixture, "--output", join(temp, "nested/output.json"), "--dry-run"]);
     expect(run.stderr).not.toContain("Scrape failed");
     expect(run.status).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({ eligibleRecords: 3, excludedRecords: 10 });
+    expect(JSON.parse(run.stdout)).toMatchObject({ missingDistressEvidence: 4, eligibleRecords: 2, excludedRecords: 11 });
     expect(readdirSync(temp)).toEqual([]);
     expect(readFileSync(fixture)).toEqual(original);
   } finally {
@@ -61,7 +61,7 @@ test("writes payloads only to a new local file and never overwrites it", () => {
     expect(run.status).toBe(0);
     const original = readFileSync(output, "utf8");
     const payloads = JSON.parse(original);
-    expect(payloads).toHaveLength(3);
+    expect(payloads).toHaveLength(2);
     expect(payloads[0].pre_foreclosure_signals[0].observed_at).toBe("2026-12-08");
     expect(readdirSync(join(temp, "nested"))).toEqual(["output.json"]);
     expect(runScrape(temp, args).status).toBe(1);

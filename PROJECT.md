@@ -31,3 +31,11 @@
 - Review the [data source research](docs/data-source-research.md) and obtain permission for automated access and dashboard reuse before collecting property records.
 - Decide the data retention rules, hosting environment, schema, and ingestion contract in the relevant milestones.
 - Define authentication, deduplication, audit events, and reviewer permissions before implementing those workflows.
+
+## Pending ingestion and review design
+
+- Align the provisional scraper payloads with the assignment's batch API contract.
+- Share ingestion schemas between the scraper and server.
+- Separate business changes from observation metadata.
+- Keep existing approval when a record is merely re-observed.
+- Implement canonical address normalization separately from display address formatting.

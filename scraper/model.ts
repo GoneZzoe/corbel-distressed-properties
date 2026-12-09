@@ -70,6 +70,7 @@ export interface ScraperReport {
   expiredNotices: number;
   withdrawnNotices: number;
   unverifiedNotices: number;
+  missingDistressEvidence: number;
   eligibleRecords: number;
   excludedRecords: number;
 }

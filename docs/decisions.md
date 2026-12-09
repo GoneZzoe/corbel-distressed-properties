@@ -42,7 +42,7 @@
 - **Decision:** Preserve parcel references separately from the municipality, notice reference, and item reference that identify a tender in the synthetic source. Keep one amount per bundle. Add no database tables at this milestone.
 - **Alternatives considered:** Deduplicate every record by civic address or parcel only, or introduce a database relationship now.
 - **Rationale:** Separate identities preserve relistings and prevent assigning one bundled price to each parcel.
-- **Consequences:** Offline duplicate handling is limited to the same synthetic notice identity. Exact normalized repeats retain one candidate. Conflicting repeats with the same complete notice identity are all excluded. Rows with missing or invalid identifiers are rejected individually before grouping. Distinct units with distinct tender references remain separate. Cross-publisher reconciliation and durable deduplication belong to later milestones.
+- **Consequences:** Offline duplicate handling is limited to the same synthetic notice identity. Exact normalized repeats retain one candidate. Conflicting repeats with the same complete notice identity are all excluded. Rows without a complete notice identity are rejected individually before grouping. Parcel reference handling is defined in ADR-010. Distinct units with distinct tender references remain separate. Cross-publisher reconciliation and durable deduplication belong to later milestones.
 - **Review status:** Adopted for Milestone 3A. Durable identifiers and conflict resolution remain open.
 
 ## ADR-006 · Extraction validity and listing eligibility
@@ -69,5 +69,23 @@
 - **Decision:** Emit one `pre_foreclosure_signals` entry of type `tax_sale` only when the source explicitly classifies the notice as a tax sale. The provisional fixture represents that evidence with `data-sale-type="tax_sale"` on its notice section. Use that notice's validated `source_url`. Set `observed_at` to the UTC calendar date of the extraction run's clock, formatted as `YYYY-MM-DD`. Keep the source's publication date separately in `published_on`, even when it differs from the observation date.
 - **Alternatives considered:** Omit all signals, assume a tax sale from the fixture format or minimum tender, or backdate the observation to the source publication date.
 - **Rationale:** Explicit source classification supports the signal. The observation date records when the pipeline read the evidence, while publication records when the issuer published it. A tax-sale label does not establish a balance, utility interruption, vacancy, or score.
-- **Consequences:** Omit the signal when explicit evidence is absent. Keep missing arrears and distress score null. Omit utility shutoff indicators and vacancy score. Use notes only to explain the price type. A rerun on a new UTC day can produce a new observation date. No owner information enters the payload.
+- **Consequences:** Omit the signal when explicit evidence is absent. Keep missing arrears and distress score null. Omit utility shutoff indicators and vacancy score. Use notes to describe explicit evidence, provenance, and the price type as defined in ADR-009. A rerun on a new UTC day can produce a new observation date. No owner information enters the payload.
 - **Review status:** Adopted in the Milestone 3A review. Real-source evidence mapping remains pending authorized verification.
+
+## ADR-009 · Explicit distress evidence and notice notes
+
+- **Context:** A tender price or deadline can be present without evidence of financial distress.
+- **Decision:** Require an explicitly labelled tax sale or an independently published positive delinquent tax balance. Record `missingDistressEvidence` as a rejection reason when neither is present. Generate notes using the qualifying evidence, issuing municipality, notice reference, publication date when available or a labelled UTC observation date otherwise, and the CAD minimum tender price semantics.
+- **Alternatives considered:** Admit every valid tender, infer distress from the price or deadline, or require a tax-sale label even when positive arrears are explicitly published.
+- **Rationale:** Both accepted signals have source evidence. A low price or future deadline provides no such evidence.
+- **Consequences:** An arrears-only notice can qualify without a tax-sale signal or claim. Notes use validated provenance fields and fixed labels without copying notice prose or including personal information.
+- **Review status:** Adopted for the offline pipeline. Evidence extraction for real sources remains subject to authorized verification.
+
+## ADR-010 · Optional parcel references
+
+- **Context:** A source may omit parcel references while still identifying a tender by municipality, notice reference, and item reference.
+- **Decision:** Accept an empty parcel reference list when the required notice identifiers are valid. Validate the syntax and uniqueness of supplied references.
+- **Alternatives considered:** Require a parcel reference for every notice or accept supplied references without validation.
+- **Rationale:** Parcel identity and tender identity serve different purposes. A missing parcel reference does not erase the tender identity.
+- **Consequences:** The provisional payload uses an empty `parcel_refs` array when absent. Missing required notice identifiers are still grounds for rejection. A repeated notice whose normalized records disagree is still a conflict.
+- **Review status:** Adopted for the offline pipeline. Cross-source property reconciliation remains pending.

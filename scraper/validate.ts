@@ -6,7 +6,7 @@ const identity = z.object({
   noticeRef: reference,
   itemRef: reference,
   municipality: z.string().regex(/^[A-Za-z][A-Za-z .'-]{0,99}$/),
-  parcelRefs: z.array(reference).min(1).refine((refs) => new Set(refs).size === refs.length),
+  parcelRefs: z.array(reference).refine((refs) => new Set(refs).size === refs.length),
 });
 const metadata = z.object({
   sourceUrl: z.string().regex(/^https:\/\/gazette\.example\/[a-z0-9/-]+$/),
@@ -19,6 +19,14 @@ export function noticeIdentity(record: NormalizedProperty): string | null {
   if (!result.success) return null;
   const { municipality, noticeRef, itemRef } = result.data;
   return JSON.stringify([municipality.toLowerCase(), noticeRef, itemRef]);
+}
+
+export function hasPositiveTaxArrears(record: NormalizedProperty): boolean {
+  return record.taxArrears.kind === "valid" && record.taxArrears.cents > 0;
+}
+
+export function hasDistressEvidence(record: NormalizedProperty): boolean {
+  return record.explicitlyTaxSale || hasPositiveTaxArrears(record);
 }
 
 export function validateNotice(record: NormalizedProperty, now: Date): Set<Exclusion> {
@@ -43,5 +51,6 @@ export function validateNotice(record: NormalizedProperty, now: Date): Set<Exclu
   }
   if (record.status === "withdrawn") issues.add("withdrawnNotices");
   if (record.status === "unverified") issues.add("unverifiedNotices");
+  if (!hasDistressEvidence(record)) issues.add("missingDistressEvidence");
   return issues;
 }

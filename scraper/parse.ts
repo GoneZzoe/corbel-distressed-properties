@@ -49,13 +49,14 @@ export function parseSyntheticNotices(html: string): ExtractedNotice[] {
         fields.map((field) => [field, item.children(`span[data-field="${field}"]`).text()]),
       ) as Pick<ExtractedNotice, (typeof fields)[number]>;
 
+      const parcelRefs = item.attr("data-parcel-refs")?.trim();
       return {
         ...data,
         sourceUrl: notice.attr("data-source-url")!,
         noticeRef: notice.attr("data-notice-ref") ?? "",
         itemRef: item.attr("data-item-ref") ?? "",
         municipality: notice.attr("data-municipality") ?? "",
-        parcelRefs: item.attr("data-parcel-refs")?.split(",") ?? [],
+        parcelRefs: parcelRefs ? parcelRefs.split(",") : [],
         publishedOn: notice.attr("data-published-on") ?? "",
         deadline: notice.attr("data-deadline")!,
         status: notice.attr("data-status")!,

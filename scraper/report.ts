@@ -13,6 +13,7 @@ export function buildReport(pagesRead: number, records: ReadonlySet<Exclusion>[]
     expiredNotices: 0,
     withdrawnNotices: 0,
     unverifiedNotices: 0,
+    missingDistressEvidence: 0,
     eligibleRecords: 0,
     excludedRecords: 0,
   };
