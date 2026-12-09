@@ -145,6 +145,12 @@ def main():
                 verify_race(psql, command, commit, env)
             for identity in ("source-only", "address-only"):
                 verify_race(psql, command, True, env, identity)
+            subprocess.run(
+                ["node", "--conditions=react-server", "--import", "tsx", "--test",
+                 str(Path(__file__).with_name("ingest-one.integration.ts"))],
+                cwd=ROOT, env={**env, "CORBEL_TEST_PG_SOCKET": temporary, "TSX_DISABLE_CACHE": "1"},
+                check=True, timeout=60,
+            )
         except (subprocess.SubprocessError, AssertionError):
             if log.is_file():
                 print(log.read_text(), flush=True)

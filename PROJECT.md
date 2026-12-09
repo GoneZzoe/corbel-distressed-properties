@@ -6,7 +6,7 @@
 | 2 | Public data source research and compliance | Research complete, source permission pending |
 | 3 | Scraper implementation | 3A offline pipeline complete; live integration pending |
 | 4 | Database schema and migrations | 4A properties migration and local PostgreSQL verification complete |
-| 5 | Ingestion API | Pending |
+| 5 | Ingestion API | Single-record persistence verified. HTTP and batch work pending |
 | 6 | Authentication, deduplication and auditing | Pending |
 | 7 | Approval workflow and realtor dashboard | Pending |
 | 8 | Integration testing and documentation | Pending |
@@ -52,7 +52,26 @@ pnpm test
 pnpm build
 ```
 
-The database runner initializes its own cluster and uses no pre-existing database connection settings. Test timeouts bound both SQL execution and waits for concurrent sessions. Ingestion result classification (`created`, `updated`, `skipped`, `rejected`) remains a later API deliverable.
+The database runner initializes its own cluster and uses no pre-existing database connection settings. Test timeouts bound both SQL execution and waits for concurrent sessions. The same runner also exercises the single-record service described below.
+
+## Single-record ingestion verification
+
+The database runner exercised `ingestOne` on PostgreSQL 18.7 with synthetic records. Run `python3 tests/database/test_properties.py` from the repository root after installing the pnpm dependencies and putting PostgreSQL server and client tools on `PATH`.
+
+| Scenario | Observed result |
+| --- | --- |
+| A · Same notice, equivalent data | `skipped`. The approved row and its original display address were unchanged. |
+| B · Same notice, changed price | `updated`. The same row recorded the new price and returned to pending. The server-owned distress score was unchanged. |
+| C · New property | `created`. The new row used pending and private realtor-only defaults and preserved the text source ID. |
+| D · Same source and address, different notice ID | `rejected` because replacement was unknown. The existing row was unchanged. |
+| E · Source and address match different rows | `rejected`. Full snapshots of both rows remained equal. |
+| F · Different source at the same address | Equivalent business facts returned `skipped`. Conflicting facts or substantive notes returned `rejected`. Original provenance and approval were unchanged in both cases. |
+| Cross-day re-observation | `skipped`. The approved row remained unchanged when both the signal's observation date and the generated note's observation date moved to the next UTC day. |
+| Slug collision | Two different properties were created. The second slug received a numeric suffix. |
+| Concurrent ingest | Two independent connections returned `created` and `skipped` with the same property ID. Exactly one row persisted. The test held A at commit and confirmed B was blocked by A before releasing A. |
+| Commit failure | A deferred error rejected the call and no row persisted. The pool connection remained usable. |
+
+HTTP, API keys, batch auditing, and dry-run remain pending. The business comparison and ambiguous identity rules are recorded in [ADR-012](docs/decisions.md#adr-012--single-record-ingestion-and-business-equivalence).
 
 ## Pending decisions
 
@@ -64,6 +83,4 @@ The database runner initializes its own cluster and uses no pre-existing databas
 
 - Align the provisional scraper payloads with the assignment's batch API contract.
 - Share ingestion schemas between the scraper and server.
-- Separate business changes from observation metadata.
-- Keep existing approval when a record is merely re-observed.
 - Implement canonical address normalization separately from display address formatting.
