@@ -3,7 +3,7 @@
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Project initialization | Complete |
-| 2 | Public data source research and compliance | Pending |
+| 2 | Public data source research and compliance | Research complete, source permission pending |
 | 3 | Scraper implementation | Pending |
 | 4 | Database schema and migrations | Pending |
 | 5 | Ingestion API | Pending |
@@ -21,6 +21,6 @@
 
 ## Pending decisions
 
-- Identify eligible public sources and document their terms, permitted data fields, and access limits before collection.
+- Review the [data source research](docs/data-source-research.md) and obtain permission for automated access and dashboard reuse before collecting property records.
 - Decide the data retention rules, hosting environment, schema, and ingestion contract in the relevant milestones.
 - Define authentication, deduplication, audit events, and reviewer permissions before implementing those workflows.
