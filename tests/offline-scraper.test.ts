@@ -1,0 +1,155 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { normalizeNotice, parseCad } from "../scraper/normalize";
+import { parseSyntheticNotices } from "../scraper/parse";
+import { extractProperties } from "../scraper/pipeline";
+
+const fixture = readFileSync(new URL("./fixtures/synthetic-tax-sale.html", import.meta.url), "utf8");
+const now = new Date("2026-12-08T18:00:00Z");
+
+describe("synthetic source parsing", () => {
+  test("extracts separate municipality sections and preserves string identifiers", () => {
+    const records = parseSyntheticNotices(fixture);
+    expect(records).toHaveLength(13);
+    expect(records[0]).toMatchObject({
+      itemRef: "0001",
+      municipality: "Imaginary Township",
+      noticeRef: "SYN-FUTURE-A",
+      minimumTender: "CAD 12,345.67",
+    });
+    expect(new Set(records.map((record) => record.municipality)).size).toBe(2);
+  });
+
+  test.each([
+    ["removed version marker", fixture.replace("synthetic-tax-sale-v1", "synthetic-tax-sale-v2")],
+    ["unexpected record element", fixture.replaceAll("article", "aside")],
+    ["unknown field", fixture.replace('data-field="address"', 'data-field="different-field"')],
+    ["duplicate field", fixture.replace('data-field="taxArrears"', 'data-field="address"')],
+    ["empty source container", '<!doctype html><main data-format="synthetic-tax-sale-v1"></main>'],
+    ["malformed HTML", fixture.replace("<!doctype html>", "")],
+  ])("fails visibly for %s", (_label, html) => {
+    expect(() => parseSyntheticNotices(html)).toThrow("Unexpected synthetic tax-sale HTML structure");
+  });
+});
+
+describe("exact CAD parsing", () => {
+  test.each([
+    ["$12,345.67", 1234567],
+    ["CAD 12.3", 1230],
+    ["0001", 100],
+    ["0.01", 1],
+    ["0", 0],
+    ["-$1.99", -199],
+    ["45035996273704.95", 4503599627370495],
+  ])("parses %s exactly", (input, cents) => {
+    expect(parseCad(input)).toEqual({ kind: "valid", cents });
+  });
+
+  test.each(["1,00", "1.005", "1.", ".99", "1e3", "1 234", "USD 10", "10–20", "+10", "45035996273704.96"])(
+    "rejects %s without rounding or guessing",
+    (input) => expect(parseCad(input)).toEqual({ kind: "invalid" }),
+  );
+
+  test("distinguishes an empty value from malformed input", () => {
+    expect(parseCad(" ")).toEqual({ kind: "missing" });
+  });
+});
+
+describe("normalization and eligibility", () => {
+  test("keeps missing fields distinct and separates financial concepts", () => {
+    const [first, , missing] = parseSyntheticNotices(fixture);
+    expect(normalizeNotice(first)).toMatchObject({
+      minimumTender: { kind: "valid", cents: 1234567 },
+      taxArrears: { kind: "valid", cents: 25009 },
+      assessedValue: { kind: "valid", cents: 6000000 },
+      finalSalePrice: { kind: "valid", cents: 1800000 },
+    });
+    expect(normalizeNotice(missing)).toMatchObject({
+      civicAddress: null,
+      minimumTender: { kind: "missing" },
+      taxArrears: { kind: "missing" },
+    });
+  });
+
+  test.each(["Lot B Concession X", "0 Fable Road", "Unassigned", "8 Fable Road / 10 Fable Road"])(
+    "rejects ambiguous or absent civic address %s",
+    (address) => {
+      const [record] = parseSyntheticNotices(fixture);
+      expect(normalizeNotice({ ...record, address }).civicAddress).toBeNull();
+    },
+  );
+
+  test("keeps a bundled tender intact and only maps allowed payload fields", () => {
+    const { payloads } = extractProperties(fixture, now);
+    expect(payloads).toHaveLength(3);
+    expect(payloads[0]).toEqual({
+      source: "synthetic_ontario_tax_sale",
+      source_url: "https://gazette.example/notices/future-a",
+      notice_ref: "SYN-FUTURE-A",
+      source_item_ref: "0001",
+      parcel_refs: ["SYN-PARCEL-A"],
+      civic_address: "12 Fiction Lantern Lane",
+      municipality: "Imaginary Township",
+      province: "ON",
+      published_on: "2026-12-01",
+      tender_deadline_at: "2099-02-01T20:00:00.000Z",
+      price: 12345.67,
+      currency: "CAD",
+      beds: "unknown",
+      distressed_notes: "Price is the advertised minimum tender in CAD.",
+      delinquent_tax_balance: 250.09,
+      distressed_score: null,
+    });
+    expect(payloads[1]).toMatchObject({
+      parcel_refs: ["SYN-PARCEL-G", "SYN-PARCEL-H"],
+      price: 8000.50,
+      delinquent_tax_balance: null,
+    });
+    expect(payloads[2]).toMatchObject({ published_on: null, delinquent_tax_balance: null });
+  });
+
+  test("excludes a notice exactly at its offset-adjusted deadline", () => {
+    const deadline = new Date("2099-02-01T20:00:00Z");
+    expect(extractProperties(fixture, new Date(deadline.getTime() - 1)).payloads).toHaveLength(3);
+    const result = extractProperties(fixture, deadline);
+    expect(result.payloads.map(({ notice_ref }) => notice_ref)).toEqual(["SYN-FUTURE-B"]);
+    expect(result.report.expiredNotices).toBe(12);
+  });
+
+  test("rejects impossible calendar dates and date-only deadlines", () => {
+    const invalid = fixture.replace("2099-02-01T15:00:00-05:00", "2099-02-30T15:00:00-05:00")
+      .replace("2099-03-01T15:00:00-05:00", "2099-03-01");
+    const result = extractProperties(invalid, now);
+    expect(result.report.invalidRecords).toBe(10);
+    expect(result.payloads).toEqual([]);
+  });
+
+  test("does not confuse a relisted property with a duplicate and quarantines conflicting duplicates", () => {
+    const conflicting = fixture.replace("$12,345.67", "$13,000.00");
+    const result = extractProperties(conflicting, now);
+    expect(result.report).toMatchObject({
+      duplicateRecords: 1,
+      conflictingRecords: 2,
+      eligibleRecords: 2,
+    });
+    expect(result.payloads.every(({ notice_ref }) => notice_ref !== "SYN-PAST")).toBe(true);
+  });
+
+  test("counts overlapping exclusion reasons independently and excluded rows once", () => {
+    expect(extractProperties(fixture, now).report).toEqual({
+      pagesRead: 1,
+      recordsFound: 13,
+      missingAddresses: 3,
+      missingPrices: 1,
+      invalidPrices: 3,
+      invalidRecords: 0,
+      duplicateRecords: 1,
+      conflictingRecords: 0,
+      expiredNotices: 1,
+      withdrawnNotices: 1,
+      unverifiedNotices: 1,
+      eligibleRecords: 3,
+      excludedRecords: 10,
+    });
+  });
+});

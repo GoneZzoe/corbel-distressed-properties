@@ -24,6 +24,30 @@ pnpm build
 
 Use `pnpm test:watch` to re-run tests as files change. Use `pnpm start` after `pnpm build` to serve the production build locally.
 
+## Offline tax-sale pipeline
+
+Use the synthetic fixture to demonstrate extraction and aggregate reporting.
+
+```sh
+pnpm scrape --input tests/fixtures/synthetic-tax-sale.html --dry-run
+pnpm scrape --input tests/fixtures/synthetic-tax-sale.html --output data/output.json
+```
+
+Dry-run reads the local HTML and prints aggregate counts. It does not create files or call a network service. Normal execution writes a JSON array of provisional ingestion payloads to a new file. The CLI refuses to overwrite an existing output. Use an unused output filename for repeat runs. The `data/` directory is ignored by Git.
+
+The pipeline reads a local file, parses versioned synthetic markup, normalizes fields, validates candidates, maps eligible rows to payloads, and builds the report. The synthetic address grammar recognizes a single numbered street address with a supported suffix. Prices must be positive CAD values with at most two decimal places and valid thousands grouping. The CLI uses the current time for expiry and treats the advertised deadline as exclusive.
+
+### Counting rules
+
+- `pagesRead` is the number of successfully parsed input pages. Each successful CLI run reads one page. An unexpected HTML structure fails the run with an error.
+- `recordsFound` counts tender items, including repeated rows. Multiple parcels sharing one tender count as one item.
+- `missingAddresses` includes missing and ambiguous civic addresses. `missingPrices` counts blank minimum tenders. `invalidPrices` counts provided minimum tenders that are malformed, out of range, zero, or negative.
+- `invalidRecords` counts rows with invalid metadata or malformed or negative optional financial amounts. `duplicateRecords` counts occurrences after the first under the same municipality, notice reference, and item reference. `conflictingRecords` counts every row in a group whose normalized records disagree.
+- `expiredNotices`, `withdrawnNotices`, and `unverifiedNotices` count tender items with those conditions. Rows can contribute to several reason counts. Each row counts once toward either `eligibleRecords` or `excludedRecords`.
+- A payload is an offline candidate. The future server owns approval and visibility and must confirm current source status before display.
+
+The example format is provisional. Compatibility with actual Ontario Gazette HTML, authorization for live automation and reuse, and manual verification against 20 permitted records are outstanding. See [docs/decisions.md](docs/decisions.md) for the provisional payload mapping and decisions.
+
 ## Project layout
 
 | Path | Purpose |
@@ -33,7 +57,7 @@ Use `pnpm test:watch` to re-run tests as files change. Use `pnpm start` after `p
 | `src/components/` | Planned shared UI |
 | `src/lib/` | Planned shared utilities |
 | `src/server/` | Planned server-only modules |
-| `scraper/` | Planned scripts for permitted sources |
+| `scraper/` | Offline synthetic tax-sale extraction and CLI |
 | `supabase/migrations/` | Planned PostgreSQL migrations |
 | `docs/private/` | Ignored local notes |
 

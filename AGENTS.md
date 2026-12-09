@@ -6,7 +6,7 @@ Corbel Distressed Properties is an independent internship practice project for C
 
 ## Stack and conventions
 
-- Use Node.js 24, pnpm, Next.js App Router, React, strict TypeScript, and Tailwind CSS. Use ESLint for linting, Vitest for tests, and tsx for standalone TypeScript scripts. Zod is available for validation at application boundaries.
+- Use Node.js 24, pnpm, Next.js App Router, React, strict TypeScript, and Tailwind CSS. Use ESLint for linting, Vitest for tests, and tsx for standalone TypeScript scripts. Use Zod for validation at application boundaries and Cheerio to parse the offline synthetic HTML fixtures.
 - Place routes in `src/app/`, reusable UI in `src/components/`, shared utilities in `src/lib/`, and server-only logic in `src/server/`. Use `@/*` for imports rooted at `src/`.
 - Use Server Components by default. Add Client Components when browser APIs or interactivity require them.
 - Put future collection scripts in `scraper/`, migrations in `supabase/migrations/`, and tests in `tests/`. Keep private notes in the ignored `docs/private/` directory. Add modules when a milestone needs them.
@@ -26,6 +26,13 @@ Corbel Distressed Properties is an independent internship practice project for C
 - Add focused tests for new behavior and regressions. Use minimal synthetic fixtures that contain no personal information or real property records.
 - Use `main` as the default branch. Keep commits focused and write descriptive English commit messages. Commit `pnpm-lock.yaml` with dependency changes.
 - Review Git status and the staged diff before committing. Verify the GitHub repository is private before pushing. Never force-push.
+
+## Engineering decisions
+
+- Resolve ordinary ambiguities with reasonable, reversible decisions. Record significant context, alternatives, tradeoffs, consequences, and review status in `docs/decisions.md`.
+- Explain milestone decisions in the completion report. Treat assumptions as provisional until reviewed.
+- Escalate genuine blockers, external authorization requirements, and high-impact irreversible decisions.
+- Keep tax-sale development offline using synthetic fixtures until automated access and reuse are authorized. Verify the approved source manually before relying on live extraction.
 
 ## Communication
 
