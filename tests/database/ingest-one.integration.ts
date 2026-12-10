@@ -112,6 +112,44 @@ test("D: same source and address with another notice ID rejects without writes",
   assert.equal(await snapshot(id), before);
 });
 
+test("the tender deadline persists and changes approval only when its instant changes", async () => {
+  const input = record(721);
+  const id = await create({ ...input, tender_deadline_at: "2099-02-01T15:00:00-05:00" });
+
+  async function deadlineAndApproval() {
+    const { rows } = await admin.query(
+      "select tender_deadline_at, approval_status from public.properties where id = $1", [id],
+    );
+    return rows[0];
+  }
+
+  assert.deepEqual(await deadlineAndApproval(), {
+    tender_deadline_at: new Date("2099-02-01T20:00:00Z"), approval_status: "pending",
+  });
+  await approve(id);
+  assert.deepEqual(await ingestOne(admin, { ...input, tender_deadline_at: "2099-02-02T20:00:00Z" }), {
+    status: "updated", id, reason: "business_fields_changed",
+  });
+  assert.deepEqual(await deadlineAndApproval(), {
+    tender_deadline_at: new Date("2099-02-02T20:00:00Z"), approval_status: "pending",
+  });
+
+  await approve(id);
+  const before = await snapshot(id);
+  assert.deepEqual(await ingestOne(admin, { ...input, tender_deadline_at: "2099-02-02T15:00:00-05:00" }), {
+    status: "skipped", id, reason: "unchanged",
+  });
+  assert.deepEqual(await ingestOne(admin, input), { status: "skipped", id, reason: "unchanged" });
+  assert.equal(await snapshot(id), before);
+
+  assert.deepEqual(await ingestOne(admin, { ...input, price: input.price + 1 }), {
+    status: "updated", id, reason: "business_fields_changed",
+  });
+  assert.deepEqual(await deadlineAndApproval(), {
+    tender_deadline_at: new Date("2099-02-02T20:00:00Z"), approval_status: "pending",
+  });
+});
+
 test("E: conflicting source and address identities reject and preserve both rows", async () => {
   const left = record(705);
   const right = record(706);

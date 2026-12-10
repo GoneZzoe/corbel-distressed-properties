@@ -27,6 +27,7 @@ export interface ValidatedIngestRecord {
   pre_foreclosure_signals?: (Signal & { type: "tax_sale" | "power_of_sale" })[] | null;
   utility_shutoff_indicators?: Signal[] | null;
   vacancy_score?: number | null;
+  tender_deadline_at?: string | null;
 }
 
 export type IngestOneResult =
@@ -43,7 +44,8 @@ const input = `
       address text, city text, state text, price numeric, beds text, zip text,
       latitude numeric, longitude numeric, area integer, distressed_notes text,
       delinquent_tax_balance numeric, pre_foreclosure_signals jsonb,
-      utility_shutoff_indicators jsonb, vacancy_score numeric
+      utility_shutoff_indicators jsonb, vacancy_score numeric,
+      tender_deadline_at timestamptz
     )
   )
 `;
@@ -56,8 +58,9 @@ const updateFields = [...factFields, ...signalFields, "title", "location", "dist
 
 const insertProperty = `
   ${input}
-  insert into public.properties (${updateFields.join(", ")}, address, city, state, slug, market_metrics)
-  select ${updateFields.join(", ")}, address, city, state, $2,
+  insert into public.properties (${updateFields.join(", ")}, tender_deadline_at,
+    address, city, state, slug, market_metrics)
+  select ${updateFields.join(", ")}, tender_deadline_at, address, city, state, $2,
     jsonb_strip_nulls(jsonb_build_object('source', source, 'source_id', source_id, 'source_url', source_url))
   from incoming
   on conflict do nothing
@@ -86,7 +89,9 @@ const findMatches = `
   ${input}
   select p.id, ${sameSource} as same_source, ${sourceMatch} as source_match,
     ${addressMatch} as address_match, p.market_metrics ->> 'source_id' as stored_source_id,
-    row(${facts("p")}) is not distinct from row(${facts("i")}) as same_facts,
+    row(${facts("p")}) is not distinct from row(${facts("i")})
+      and (i.tender_deadline_at is null or p.tender_deadline_at is not distinct from i.tender_deadline_at)
+      as same_facts,
     row(p.title, p.location) is not distinct from row(i.title, i.location) as same_display,
     p.distressed_notes
   from public.properties as p cross join incoming as i
@@ -98,7 +103,9 @@ const findMatches = `
 const updateProperty = `
   ${input}
   update public.properties as p
-  set ${updateFields.map((field) => `${field} = incoming.${field}`).join(", ")}, approval_status = 'pending'
+  set ${updateFields.map((field) => `${field} = incoming.${field}`).join(", ")},
+    tender_deadline_at = coalesce(incoming.tender_deadline_at, p.tender_deadline_at),
+    approval_status = 'pending'
   from incoming
   where p.id = $2::uuid
 `;

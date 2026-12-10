@@ -108,3 +108,12 @@
 - **Rationale:** Identity checks prevent changing the wrong property or silently replacing a notice. Comparing only business content prevents unnecessary reapproval. Database numeric comparison avoids converting stored decimal values to JavaScript numbers.
 - **Consequences:** Reject split identities, unconfirmed notice replacement, and a known notice at a changed canonical address. The same source may update by canonical address when both IDs are absent. Cross-source address matches are read-only and skip only for equivalent business facts. A same-source business change returns the property to pending. A skip preserves the row and its previous observation and approval state. The first source remains authoritative for stored provenance. Approval, visibility, and scoring remain server-owned.
 - **Review status:** Verified with synthetic records on local PostgreSQL 18.7. The shared validation and HTTP contract remain pending.
+
+## ADR-013 · Tender deadline persistence
+
+- **Context:** The offline scraper emits an offset-qualified tender deadline, and existing properties may have no known deadline.
+- **Decision:** Store the deadline in a nullable PostgreSQL `timestamptz` column and compare supplied deadlines as instants in the ingestion transaction. Omission and explicit null both mean the incoming record has no new deadline information.
+- **Alternatives considered:** Compare the source strings or clear the stored value when a deadline is absent.
+- **Rationale:** Equivalent offsets must preserve approval. A missing value provides no evidence that the source withdrew the deadline.
+- **Consequences:** Existing rows start with NULL. A changed deadline on a matched notice requires reapproval. An update to another field preserves an already known deadline when the input omits it.
+- **Review status:** Implemented with PostgreSQL integration coverage.

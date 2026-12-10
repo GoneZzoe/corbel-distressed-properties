@@ -11,6 +11,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20261209000000_create_properties.sql"
+DEADLINE_MIGRATION = ROOT / "supabase/migrations/20261210000000_add_tender_deadline_at.sql"
 SQL_TESTS = Path(__file__).with_name("properties.sql")
 
 
@@ -138,8 +139,12 @@ def main():
                 ).stdout.strip()
 
             print(command("select version();"), flush=True)
-            for sql_file in (MIGRATION, SQL_TESTS):
+            for sql_file in (MIGRATION, SQL_TESTS, DEADLINE_MIGRATION):
                 subprocess.run([*psql, "-f", str(sql_file)], env=env, check=True, timeout=15)
+            require(command("""
+                select tender_deadline_at is null from public.properties
+                where slug = 'synthetic-identity-base';
+            """) == "t", "The deadline migration must preserve existing rows with a NULL deadline")
             # The observer uses the same isolated socket as A and B, but has its own session.
             for commit in (True, False):
                 verify_race(psql, command, commit, env)
