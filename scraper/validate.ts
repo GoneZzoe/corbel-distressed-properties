@@ -18,6 +18,10 @@ export function noticeIdentity(record: NormalizedProperty): string | null {
   const result = identity.safeParse(record);
   if (!result.success) return null;
   const { municipality, noticeRef, itemRef } = result.data;
+  return noticeSourceId(municipality, noticeRef, itemRef);
+}
+
+export function noticeSourceId(municipality: string, noticeRef: string, itemRef: string): string {
   return JSON.stringify([municipality.toLowerCase(), noticeRef, itemRef]);
 }
 

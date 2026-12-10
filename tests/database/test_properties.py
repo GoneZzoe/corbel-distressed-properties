@@ -12,6 +12,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20261209000000_create_properties.sql"
 DEADLINE_MIGRATION = ROOT / "supabase/migrations/20261210000000_add_tender_deadline_at.sql"
+AUDIT_MIGRATION = ROOT / "supabase/migrations/20261210000100_create_ingestion_audit.sql"
 SQL_TESTS = Path(__file__).with_name("properties.sql")
 
 
@@ -155,6 +156,16 @@ def main():
                  str(Path(__file__).with_name("ingest-one.integration.ts"))],
                 cwd=ROOT, env={**env, "CORBEL_TEST_PG_SOCKET": temporary, "TSX_DISABLE_CACHE": "1"},
                 check=True, timeout=60,
+            )
+            command("create database batch_ingest")
+            for sql_file in (MIGRATION, DEADLINE_MIGRATION, AUDIT_MIGRATION):
+                subprocess.run(
+                    [*psql, "-d", "batch_ingest", "-f", str(sql_file)], env=env, check=True, timeout=15,
+                )
+            subprocess.run(
+                ["node", "--import", "tsx", "--test", str(Path(__file__).with_name("ingest-batch.integration.ts"))],
+                cwd=ROOT, env={**env, "CORBEL_TEST_PG_SOCKET": temporary, "TSX_DISABLE_CACHE": "1"},
+                check=True, timeout=90,
             )
         except (subprocess.SubprocessError, AssertionError):
             if log.is_file():

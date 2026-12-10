@@ -1,34 +1,9 @@
 import "server-only";
 import type { Pool, PoolClient } from "pg";
 
-interface Signal {
-  type: string;
-  source_url: string;
-  observed_at: string;
-}
+import type { IngestProperty } from "@/lib/ingestion-schema";
 
-export interface ValidatedIngestRecord {
-  source: string;
-  source_id?: string | null;
-  source_url?: string | null;
-  title: string;
-  location: string;
-  address: string;
-  city: string;
-  state: string;
-  price: number;
-  beds: string;
-  zip?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  area?: number | null;
-  distressed_notes?: string | null;
-  delinquent_tax_balance?: number | null;
-  pre_foreclosure_signals?: (Signal & { type: "tax_sale" | "power_of_sale" })[] | null;
-  utility_shutoff_indicators?: Signal[] | null;
-  vacancy_score?: number | null;
-  tender_deadline_at?: string | null;
-}
+export type ValidatedIngestRecord = IngestProperty & { source: string };
 
 export type IngestOneResult =
   | { status: "created"; id: string; reason: "new_property" }
@@ -138,7 +113,7 @@ function slugBase(record: ValidatedIngestRecord): string {
     .replace(/[^a-z0-9]+/g, "-").slice(0, 120).replace(/^-+|-+$/g, "") || "property";
 }
 
-async function persist(client: PoolClient, record: ValidatedIngestRecord): Promise<IngestOneResult> {
+export async function ingestOneInTransaction(client: PoolClient, record: ValidatedIngestRecord): Promise<IngestOneResult> {
   const payload = JSON.stringify(record);
   const base = slugBase(record);
 
@@ -177,14 +152,24 @@ async function persist(client: PoolClient, record: ValidatedIngestRecord): Promi
 }
 
 /** Persists one validated record using a server-owned pool and a single checked-out connection. */
-export async function ingestOne(pool: Pool, record: ValidatedIngestRecord): Promise<IngestOneResult> {
+export function ingestOne(pool: Pool, record: ValidatedIngestRecord): Promise<IngestOneResult> {
+  return withIngestTransaction(pool, false, (client) => ingestOneInTransaction(client, record));
+}
+
+export async function withIngestTransaction<T>(
+  pool: Pool,
+  dryRun: boolean,
+  work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {
     await client.query("begin isolation level read committed");
-    const result = await persist(client, record);
-    const commit = await client.query("commit");
-    if (commit.command !== "COMMIT") throw new Error("The ingest transaction did not commit.");
+    const result = await work(client);
+    const end = await client.query(dryRun ? "rollback" : "commit");
+    if (end.command !== (dryRun ? "ROLLBACK" : "COMMIT")) {
+      throw new Error("The ingest transaction did not finish as requested.");
+    }
     return result;
   } catch (error) {
     try {

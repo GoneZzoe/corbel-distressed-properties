@@ -6,8 +6,8 @@
 | 2 | Public data source research and compliance | Research complete, source permission pending |
 | 3 | Scraper implementation | 3A offline pipeline complete; live integration pending |
 | 4 | Database schema and migrations | 4A properties migration and local PostgreSQL verification complete |
-| 5 | Ingestion API | Single-record persistence verified. HTTP and batch work pending |
-| 6 | Authentication, deduplication and auditing | Pending |
+| 5 | Ingestion API | Single-record persistence and batch HTTP route verified locally |
+| 6 | Authentication, deduplication and auditing | Source-bound keys, deduplication, and request audits verified locally |
 | 7 | Approval workflow and realtor dashboard | Pending |
 | 8 | Integration testing and documentation | Pending |
 
@@ -52,7 +52,7 @@ pnpm test
 pnpm build
 ```
 
-The database runner initializes its own cluster and uses no pre-existing database connection settings. Test timeouts bound both SQL execution and waits for concurrent sessions. The same runner also exercises the single-record service described below.
+The database runner initializes its own cluster and uses no pre-existing database connection settings. Test timeouts bound SQL execution and waits for concurrent sessions. The runner also exercises the single-record service and starts a loopback Next.js server for the HTTP suite.
 
 ## Single-record ingestion verification
 
@@ -71,16 +71,22 @@ The database runner exercised `ingestOne` on PostgreSQL 18.7 with synthetic reco
 | Concurrent ingest | Two independent connections returned `created` and `skipped` with the same property ID. Exactly one row persisted. The test held A at commit and confirmed B was blocked by A before releasing A. |
 | Commit failure | A deferred error rejected the call and no row persisted. The pool connection remained usable. |
 
-HTTP, API keys, batch auditing, and dry-run remain pending. The business comparison and ambiguous identity rules are recorded in [ADR-012](docs/decisions.md#adr-012--single-record-ingestion-and-business-equivalence).
+The business comparison and ambiguous identity rules are recorded in [ADR-012](docs/decisions.md#adr-012--single-record-ingestion-and-business-equivalence).
+
+## Batch ingestion verification
+
+On PostgreSQL 18.7, the HTTP suite started with an empty properties table and used two copies of one synthetic record produced by the offline scraper and request mapper.
+
+| Request | HTTP | Ordered item outcomes | Property rows | Audit counts (created, updated, skipped, rejected) |
+| --- | --- | --- | --- | --- |
+| Dry-run | 200 | Created, skipped | 0 | 1, 0, 1, 0 |
+| First real submission | 200 | Created, skipped | 1 | 1, 0, 1, 0 |
+| Repeat | 200 | Skipped, skipped | 1 | 0, 0, 2, 0 |
+
+The database supplied pending, private, realtor-only defaults. Additional checks covered missing, unknown, and revoked keys, source mismatch, the 100-item boundary, ordered mixed validation and server-owned fields, deadline preservation, and a deferred commit failure that rolled back both property changes and the success audit.
 
 ## Pending decisions
 
 - Review the [data source research](docs/data-source-research.md) and obtain permission for automated access and dashboard reuse before collecting property records.
-- Decide the data retention rules, hosting environment, schema, and ingestion contract in the relevant milestones.
-- Define authentication, deduplication, audit events, and reviewer permissions before implementing those workflows.
-
-## Pending ingestion and review design
-
-- Align the provisional scraper payloads with the assignment's batch API contract.
-- Share ingestion schemas between the scraper and server.
-- Implement canonical address normalization separately from display address formatting.
+- Decide audit retention, hosting, and operational key ownership before deployment.
+- Define reviewer permissions and the approval workflow.

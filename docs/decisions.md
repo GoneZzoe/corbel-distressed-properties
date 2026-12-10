@@ -107,7 +107,7 @@
 - **Alternatives considered:** Overwrite by address, compare entire rows, or use one conflict target without checking the other identity.
 - **Rationale:** Identity checks prevent changing the wrong property or silently replacing a notice. Comparing only business content prevents unnecessary reapproval. Database numeric comparison avoids converting stored decimal values to JavaScript numbers.
 - **Consequences:** Reject split identities, unconfirmed notice replacement, and a known notice at a changed canonical address. The same source may update by canonical address when both IDs are absent. Cross-source address matches are read-only and skip only for equivalent business facts. A same-source business change returns the property to pending. A skip preserves the row and its previous observation and approval state. The first source remains authoritative for stored provenance. Approval, visibility, and scoring remain server-owned.
-- **Review status:** Verified with synthetic records on local PostgreSQL 18.7. The shared validation and HTTP contract remain pending.
+- **Review status:** Verified with synthetic records on local PostgreSQL 18.7 and reused by the batch API.
 
 ## ADR-013 · Tender deadline persistence
 
@@ -117,3 +117,14 @@
 - **Rationale:** Equivalent offsets must preserve approval. A missing value provides no evidence that the source withdrew the deadline.
 - **Consequences:** Existing rows start with NULL. A changed deadline on a matched notice requires reapproval. An update to another field preserves an already known deadline when the input omits it.
 - **Review status:** Implemented with PostgreSQL integration coverage.
+
+## ADR-014 · Ordered batch ingestion and request audit
+
+- **Context:** Scrapers need a source-bound HTTP endpoint that reports outcomes for valid and invalid rows in input order and supports a preview against database state.
+- **Decision:** Use one shared Zod contract with a strict envelope and 1–100 opaque items. Validate each item independently. Unknown fields reject the item. A missing or invalid source ID is returned as JSON null. The scraper maps its municipality, notice reference, and item reference to the stable source ID already used for offline grouping.
+- **Authentication:** A scraper presents a base64url-encoded 256-bit bearer secret. PostgreSQL stores its SHA-256 digest, source, key ID, and revocation time. Check revocation at request authentication. Record the registered source and known key ID on audit rows, leaving them null when no key is recognized. For an authentication failure, the body is unread and the dry-run flag is null.
+- **Transaction and audit:** Run each classified item using the same transaction connection in input order. Commit real property changes and the success audit together. Dry-run does not persist properties but retains a request audit. Run the same writes and classification, roll back the property transaction, then write the predicted audit separately. A database failure returns a generic server error without provisional item outcomes. Record a zero-count failure audit when the database is available. No body or bearer secret is stored in audit.
+- **Alternatives considered:** Commit each item independently, simulate dry-run with a separate read-only classifier, or omit its audit.
+- **Rationale:** A shared execution path gives later items visibility into earlier items and keeps classification consistent. The real request transaction ties reported success to durable property changes and audit. A separate dry-run audit records the prediction after rollback.
+- **Consequences:** Validation and business rejections can coexist with successful items. Unexpected database errors abort the batch. A dry-run predicts outcomes for the database state it observed. Concurrent writes can change a later real request's outcomes.
+- **Review status:** Verified over local HTTP with synthetic scraper output and PostgreSQL 18.7. Awaiting review.
