@@ -49,7 +49,58 @@ An explicit tax-sale classification or a published positive delinquent tax balan
 - `expiredNotices`, `withdrawnNotices`, and `unverifiedNotices` count tender items with those conditions. Rows can contribute to several reason counts. Each row counts once toward either `eligibleRecords` or `excludedRecords`.
 - A payload is an offline candidate. The future server owns approval and visibility and must confirm current source status before display.
 
-The CLI writes the offline payload format. Use `mapIngestRequest` in `scraper/map-request.ts` to convert eligible payloads from one source into the API request. It derives a stable source ID from the municipality, notice reference, and item reference, preserving identifier case and leading zeros in the references. Compatibility with actual Ontario Gazette HTML, authorization for live automation and reuse, and manual verification against 20 permitted records are outstanding.
+The CLI writes the offline payload format. The separate `pnpm scrape:submit` command uses `mapIngestRequest` to map an eligible batch from one synthetic source and send it to the loopback API. The mapper derives a stable source ID from the municipality, notice reference, and item reference, preserving identifier case and leading zeros in the references. Compatibility with actual Ontario Gazette HTML, authorization for live automation and reuse, and manual verification against 20 permitted records are outstanding.
+
+## End-to-end synthetic demo
+
+Run this from the repository root in a dedicated Bash shell with Node.js 24, pnpm, and PostgreSQL 16 or later server and client tools on `PATH`. Run `pnpm install --frozen-lockfile` first. The temporary cluster uses a private Unix socket and is only for the synthetic fixture. The demo uses port 3100. Change `demo_port` if it is already in use.
+
+```bash
+demo_dir=$(mktemp -d /tmp/corbel-demo.XXXXXX)
+demo_port=3100
+initdb -D "$demo_dir/db" -U postgres -A trust || exit 1
+pg_ctl -D "$demo_dir/db" -l "$demo_dir/postgres.log" \
+  -o "-c listen_addresses= -k $demo_dir" -w start || exit 1
+trap 'if [ -n "${demo_server:-}" ]; then kill "$demo_server"; wait "$demo_server" 2>/dev/null || true; fi; pg_ctl -D "$demo_dir/db" -m fast -w stop' EXIT
+
+demo_url="postgresql://postgres@localhost/postgres?host=$demo_dir"
+for migration in supabase/migrations/*.sql; do
+  psql "$demo_url" -v ON_ERROR_STOP=1 -f "$migration" || exit 1
+done
+export INGEST_DATABASE_URL="$demo_url" APPROVAL_DATABASE_URL="$demo_url" REALTOR_DATABASE_URL="$demo_url"
+export REALTOR_DEMO_REALTOR_PASSWORD="$(node -p 'require("node:crypto").randomBytes(24).toString("base64url")')"
+export REALTOR_DEMO_VIEWER_PASSWORD="$(node -p 'require("node:crypto").randomBytes(24).toString("base64url")')"
+export INGEST_API_KEY="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"
+key_hash=$(node -p 'require("node:crypto").createHash("sha256").update(process.env.INGEST_API_KEY).digest("hex")')
+psql "$demo_url" -v ON_ERROR_STOP=1 -v key_hash="$key_hash" <<'SQL' || exit 1
+insert into public.ingestion_api_keys (source, key_hash)
+values ('synthetic_ontario_tax_sale', decode(:'key_hash', 'hex'));
+SQL
+unset key_hash
+
+env -u INGEST_API_KEY node node_modules/next/dist/bin/next dev --webpack \
+  --hostname 127.0.0.1 --port "$demo_port" >"$demo_dir/next.log" 2>&1 &
+demo_server=$!
+```
+
+Once the server reports ready in `"$demo_dir/next.log"`, run these in the same shell. The first command prints only the offline report. Each `scrape:submit` invocation explicitly sends a real batch and prints the HTTP status and ordered outcomes. The key comes from the shell environment. The submission command defaults to port 3000 and always uses IPv4 loopback.
+
+```bash
+fixture=tests/fixtures/synthetic-tax-sale.html
+pnpm scrape --input "$fixture" --dry-run
+pnpm scrape:submit --input "$fixture" --port "$demo_port"
+pnpm scrape:submit --input "$fixture" --port "$demo_port"
+```
+
+Use the review commands below to view and approve one row. Then open `http://127.0.0.1:3100/realtor` and sign in as `realtor` with the generated realtor password, or verify the HTTP response in the same shell without printing the password:
+
+```bash
+printf 'user = "realtor:%s"\n' "$REALTOR_DEMO_REALTOR_PASSWORD" |
+  curl --config - --silent --show-error --output "$demo_dir/realtor.html" \
+    --write-out 'HTTP %{http_code}\n' "http://127.0.0.1:$demo_port/realtor"
+```
+
+The HTML contains the one approved property, marked as synthetic. Exit the shell when finished to stop the demo services. [View the synthetic realtor screenshot](docs/images/realtor-synthetic.png).
 
 ## Batch ingestion API
 

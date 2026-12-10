@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "review:properties": "TSX_DISABLE_CACHE=1 node --conditions=react-server --import tsx scripts/review-properties.ts",
-    "scrape": "TSX_DISABLE_CACHE=1 node --import tsx scraper/cli.ts"
+    "scrape": "TSX_DISABLE_CACHE=1 node --import tsx scraper/cli.ts",
+    "scrape:submit": "TSX_DISABLE_CACHE=1 node --import tsx scraper/submit.ts"
   },
   "dependencies": {
     "next": "16.5.1",
