@@ -39,6 +39,19 @@ The pipeline reads a local file, parses versioned synthetic markup, normalizes f
 
 An explicit tax-sale classification or a published positive delinquent tax balance is required for eligibility. An explicit tax-sale classification produces one `tax_sale` signal for an eligible item. Its `observed_at` is the UTC date the pipeline read the evidence. The source publication date remains separate in `published_on`.
 
+## Verified Gazette offline extraction
+
+The version-controlled [Ontario Gazette issue 159(46) parser](scraper/gazette/ontario_gazette_159_46.py) supports this PDF issue only. It requires Python 3.10 or newer and `pypdf==6.9.2`. Install the dependency and run the offline report against a locally supplied PDF:
+
+```sh
+python3 -m pip install pypdf==6.9.2
+python3 scraper/gazette/ontario_gazette_159_46.py /path/to/ontariogazette_159-46.pdf --dry-run
+```
+
+For the verified Ontario Gazette Volume 159, Issue 46, dated November 14, 2026, the extraction found 21 notices. Seventeen have a street number, four have no street address, and all 21 have a minimum tender amount. No minimum tender amount was missing.
+
+I reran the parser under WSL2 using the user-provided PDF. Its 21 JSON records matched the ZIP's reference JSON row by row, including order, fields, and values. The only byte-level difference was line endings, CRLF in the ZIP and LF in the rerun. The user's separate manual comparison against the original PDF verified all 21 notices and found no discrepancies. These are separately recorded checks. The parser, supported issue, dependency, and aggregate results are public project files. The source PDF and item-level real records, comparison sheet, and reference archive remain in ignored `docs/private/` and are not included in the repository.
+
 ### Counting rules
 
 - `pagesRead` is the number of successfully parsed input pages. Each successful CLI run reads one page. An unexpected HTML structure fails the run with an error.
@@ -101,6 +114,13 @@ printf 'user = "realtor:%s"\n' "$REALTOR_DEMO_REALTOR_PASSWORD" |
 ```
 
 The HTML contains the one approved property, marked as synthetic. Exit the shell when finished to stop the demo services. [View the synthetic realtor screenshot](docs/images/realtor-synthetic.png).
+
+## Verified data workflows
+
+The two verified workflows have separate inputs and purposes:
+
+1. **User-provided real Gazette PDF → offline extraction → manual verification.** Run only the issue-specific offline parser above, compare each extracted notice with the PDF, and record discrepancies for review. This workflow does not send real records to the ingestion API or display them on the dashboard.
+2. **Synthetic fixture → ingestion API → PostgreSQL → manual approval → `/realtor`.** Follow the synthetic demo below. It uses generated local credentials and marked synthetic fixture records to exercise persistence, approval, and realtor visibility.
 
 ## Batch ingestion API
 
