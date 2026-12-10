@@ -66,7 +66,19 @@ The CLI writes the offline payload format. The separate `pnpm scrape:submit` com
 
 ## End-to-end synthetic demo
 
+Run the whole synthetic workflow interactively with one command:
+
+```sh
+./scripts/demo-synthetic.sh
+```
+
+The script creates a temporary PostgreSQL database, applies migrations, creates a synthetic ingestion key, starts the site in local public demo mode, runs scraper dry-run and two API submissions, then automatically approves all saved rows from the synthetic demo source in that temporary database. Open the displayed `/realtor` URL directly. No sign-in is needed. The API still saves new records as pending. Press Ctrl-C in the script terminal when finished. It stops the server and deletes the temporary database. Stop any other `next dev` process in this checkout before starting the script.
+
+You can still follow the manual steps below when you want to inspect each stage separately.
+
 Run this from the repository root in a dedicated Bash shell with Node.js 24, pnpm, and PostgreSQL 16 or later server and client tools on `PATH`. Run `pnpm install --frozen-lockfile` first. The temporary cluster uses a private Unix socket and is only for the synthetic fixture. The demo uses port 3100. Change `demo_port` if it is already in use.
+
+On Debian or Ubuntu, PostgreSQL server tools are often installed outside the default `PATH`. The script checks `/usr/lib/postgresql/*/bin` automatically. If your PostgreSQL tools are installed elsewhere, add their directory before running the script, for example `export PATH="/usr/lib/postgresql/18/bin:$PATH"`.
 
 ```bash
 demo_dir=$(mktemp -d /tmp/corbel-demo.XXXXXX)

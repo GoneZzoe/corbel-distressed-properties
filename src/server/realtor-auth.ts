@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export function demoRole(authorization: string | null): "realtor" | "viewer" | null {
+  if (process.env.DEMO_PUBLIC_REALTOR === "true") return "realtor";
   const encoded = authorization?.match(/^Basic ([A-Za-z0-9+/]+={0,2})$/i)?.[1];
   if (!encoded) return null;
   const credentials = Buffer.from(encoded, "base64").toString("utf8");
