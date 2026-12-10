@@ -65,6 +65,26 @@ Send `POST /api/ingest/distressed` with `Authorization: Bearer <key>` and a JSON
 
 Run `python3 tests/database/test_properties.py` with the PostgreSQL server and client tools on `PATH` to exercise the route over local HTTP using a disposable database and synthetic fixtures.
 
+## Local review and realtor dashboard
+
+Apply the migrations in order, then point `APPROVAL_DATABASE_URL` at the local review database in the shell running the CLI. Use a database role that can read pending rows and update `approval_status`, with the corresponding row-level security access. After ingesting your synthetic record, run:
+
+```sh
+pnpm review:properties list
+read -r -p 'Pending property ID: ' property_id
+pnpm review:properties view "$property_id"
+read -r -p 'Reviewed review_version: ' review_version
+pnpm review:properties approve "$property_id" "$review_version"
+```
+
+Review the address, CAD minimum tender, evidence, source link, and deadline before approving. Copy the `review_version` from the view you reviewed. If the CLI reports that the property changed or is no longer pending, list and view the pending record again before deciding.
+
+For the dashboard, set `REALTOR_DATABASE_URL` to a local database connection with read-only access to the properties used by the dashboard and the required row-level security access. Configure distinct `REALTOR_DEMO_REALTOR_PASSWORD` and `REALTOR_DEMO_VIEWER_PASSWORD` values of at least 16 characters in your local server environment. Start `pnpm dev --hostname 127.0.0.1` and open `http://127.0.0.1:3000/realtor`. Use the username `realtor` or `viewer` and the corresponding password in the browser's Basic authentication prompt. The viewer receives HTTP 403. Requests without valid credentials receive HTTP 401. The CLI uses the local database role independently of dashboard credentials.
+
+This Basic authentication setup is for loopback demos with synthetic data. It uses shared role credentials with no per-user identity, individual revocation, or approval attribution. Replace it with verified individual sessions and enforce HTTPS before deploying a shared dashboard. Browser Basic credentials may remain active until the browser session closes.
+
+Each page request checks the caller and queries current eligibility. Approved, active, private realtor-only rows appear until their stored deadline, which is displayed in UTC. Rows with no known deadline stay in the database for follow-up. The page separates the advertised CAD minimum tender from published tax arrears.
+
 ## Project layout
 
 | Path | Purpose |

@@ -128,3 +128,14 @@
 - **Rationale:** A shared execution path gives later items visibility into earlier items and keeps classification consistent. The real request transaction ties reported success to durable property changes and audit. A separate dry-run audit records the prediction after rollback.
 - **Consequences:** Validation and business rejections can coexist with successful items. Unexpected database errors abort the batch. A dry-run predicts outcomes for the database state it observed. Concurrent writes can change a later real request's outcomes.
 - **Review status:** Verified over local HTTP with synthetic scraper output and PostgreSQL 18.7. Awaiting review.
+
+## ADR-015 · Versioned review and current realtor visibility
+
+- **Context:** An operator can inspect a pending record while ingestion updates it. Tender notices can expire after approval or have no known cutoff. No individual identity system exists in the project.
+- **Decision:** Assign an opaque UUID review version on creation and replace it in the same write as an ingestion business change. Approval is one conditional update requiring the reviewed UUID, property ID, and pending status. Identical replays and the approval operation preserve the version.
+- **Access:** For local synthetic demos, validate HTTP Basic credentials against two fixed server-configured roles. Authorize the realtor role in the data access layer before opening a database connection. The review CLI uses local database authorization and remains separate from dashboard authentication.
+- **Visibility:** Query approved, active, private realtor-only rows at request time, using a strict future comparison against the database statement clock. Hide rows at their exact cutoff. Retain rows with no deadline for follow-up and hide them because no other current-eligibility evidence is modeled. Disable shared and browser response caching for this route.
+- **Alternatives considered:** Approve by ID alone, use a timestamp as the review token, show undated rows while approved, or cache the list for a fixed interval.
+- **Rationale:** A version binds the approval to the reviewed content. A fresh, deadline-aware query avoids serving stale eligibility. Separate tender and arrears labels preserve the meaning of the source values.
+- **Consequences:** Re-review changes before approval. The local credentials are suitable for loopback synthetic demos. Hosted access requires verified individual identities, transport security, and role provisioning. Live notices still require source authorization and verification.
+- **Review status:** Verified with synthetic data and local PostgreSQL. Awaiting review.

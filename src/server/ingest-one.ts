@@ -80,7 +80,7 @@ const updateProperty = `
   update public.properties as p
   set ${updateFields.map((field) => `${field} = incoming.${field}`).join(", ")},
     tender_deadline_at = coalesce(incoming.tender_deadline_at, p.tender_deadline_at),
-    approval_status = 'pending'
+    approval_status = 'pending', review_version = gen_random_uuid()
   from incoming
   where p.id = $2::uuid
 `;

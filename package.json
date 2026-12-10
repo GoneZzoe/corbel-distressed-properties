@@ -15,6 +15,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "review:properties": "TSX_DISABLE_CACHE=1 node --conditions=react-server --import tsx scripts/review-properties.ts",
     "scrape": "TSX_DISABLE_CACHE=1 node --import tsx scraper/cli.ts"
   },
   "dependencies": {

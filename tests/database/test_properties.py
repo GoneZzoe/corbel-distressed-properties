@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20261209000000_create_properties.sql"
 DEADLINE_MIGRATION = ROOT / "supabase/migrations/20261210000000_add_tender_deadline_at.sql"
 AUDIT_MIGRATION = ROOT / "supabase/migrations/20261210000100_create_ingestion_audit.sql"
+REVIEW_MIGRATION = ROOT / "supabase/migrations/20261210000200_add_property_review_version.sql"
 SQL_TESTS = Path(__file__).with_name("properties.sql")
 
 
@@ -140,7 +141,7 @@ def main():
                 ).stdout.strip()
 
             print(command("select version();"), flush=True)
-            for sql_file in (MIGRATION, SQL_TESTS, DEADLINE_MIGRATION):
+            for sql_file in (MIGRATION, SQL_TESTS, DEADLINE_MIGRATION, REVIEW_MIGRATION):
                 subprocess.run([*psql, "-f", str(sql_file)], env=env, check=True, timeout=15)
             require(command("""
                 select tender_deadline_at is null from public.properties
@@ -158,12 +159,23 @@ def main():
                 check=True, timeout=60,
             )
             command("create database batch_ingest")
-            for sql_file in (MIGRATION, DEADLINE_MIGRATION, AUDIT_MIGRATION):
+            for sql_file in (MIGRATION, DEADLINE_MIGRATION, AUDIT_MIGRATION, REVIEW_MIGRATION):
                 subprocess.run(
                     [*psql, "-d", "batch_ingest", "-f", str(sql_file)], env=env, check=True, timeout=15,
                 )
             subprocess.run(
                 ["node", "--import", "tsx", "--test", str(Path(__file__).with_name("ingest-batch.integration.ts"))],
+                cwd=ROOT, env={**env, "CORBEL_TEST_PG_SOCKET": temporary, "TSX_DISABLE_CACHE": "1"},
+                check=True, timeout=90,
+            )
+            command("create database realtor_review")
+            for sql_file in (MIGRATION, DEADLINE_MIGRATION, REVIEW_MIGRATION):
+                subprocess.run(
+                    [*psql, "-d", "realtor_review", "-f", str(sql_file)], env=env, check=True, timeout=15,
+                )
+            subprocess.run(
+                ["node", "--conditions=react-server", "--import", "tsx", "--test",
+                 str(Path(__file__).with_name("realtor.integration.ts"))],
                 cwd=ROOT, env={**env, "CORBEL_TEST_PG_SOCKET": temporary, "TSX_DISABLE_CACHE": "1"},
                 check=True, timeout=90,
             )

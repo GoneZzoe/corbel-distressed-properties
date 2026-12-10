@@ -8,7 +8,7 @@
 | 4 | Database schema and migrations | 4A properties migration and local PostgreSQL verification complete |
 | 5 | Ingestion API | Single-record persistence and batch HTTP route verified locally |
 | 6 | Authentication, deduplication and auditing | Source-bound keys, deduplication, and request audits verified locally |
-| 7 | Approval workflow and realtor dashboard | Pending |
+| 7 | Approval workflow and realtor dashboard | Local versioned review and protected dashboard verified |
 | 8 | Integration testing and documentation | Pending |
 
 ## Milestone 1 deliverables
@@ -85,8 +85,14 @@ On PostgreSQL 18.7, the HTTP suite started with an empty properties table and us
 
 The database supplied pending, private, realtor-only defaults. Additional checks covered missing, unknown, and revoked keys, source mismatch, the 100-item boundary, ordered mixed validation and server-owned fields, deadline preservation, and a deferred commit failure that rolled back both property changes and the success audit.
 
+## Local approvals and realtor dashboard verification
+
+The PostgreSQL suite ingests a record from the synthetic scraper and checks `/realtor` over loopback HTTP. The row starts hidden, appears after the review CLI approves the matching version, remains visible across an identical replay, returns to pending after a price change, and appears after review of the new version. A stale version and approval of a row that is already approved both fail.
+
+The same suite checks the deadline at one millisecond before, exactly at, and one millisecond after the cutoff without sleeping. It also verifies that expired, undated, inactive, and out-of-scope visibility rows are hidden. After an authorized response, direct anonymous and ordinary-viewer requests, including RSC requests, return 401 and 403 with no property data. The dashboard responds with `no-store`.
+
 ## Pending decisions
 
 - Review the [data source research](docs/data-source-research.md) and obtain permission for automated access and dashboard reuse before collecting property records.
 - Decide audit retention, hosting, and operational key ownership before deployment.
-- Define reviewer permissions and the approval workflow.
+- Choose individual identities and reviewer permissions for any hosted approval workflow.
